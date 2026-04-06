@@ -71,7 +71,7 @@ def oem_count():
     db.close()
     return jsonify({"total_models": result["total"]})
 
-# search car models
+# search car models - eg Honda City 2015
 @app.route("/api/oem/search", methods=["GET"])
 def oem_search():
     manufacturer = request.args.get("manufacturer", "")
@@ -93,6 +93,14 @@ def oem_search():
 
     db = get_db()
     rows = db.execute(query, params).fetchall()
+    db.close()
+    return jsonify([dict(r) for r in rows])
+
+# list all car models
+@app.route("/api/oem", methods=["GET"])
+def oem_list():
+    db = get_db()
+    rows = db.execute("SELECT * FROM car_models").fetchall()
     db.close()
     return jsonify([dict(r) for r in rows])
 
@@ -175,6 +183,51 @@ def inventory_add():
     new_id = cur.lastrowid
     db.close()
     return jsonify({"id": new_id, "message": "Car added"}), 201
+
+# edit a listing
+@app.route("/api/inventory/<int:car_id>", methods=["PUT"])
+def inventory_update(car_id):
+    data = request.json
+    db = get_db()
+
+    car = db.execute("SELECT * FROM marketplace_inventory WHERE id=?", (car_id,)).fetchone()
+    if not car:
+        db.close()
+        return jsonify({"error": "Not found"}), 404
+
+    allowed = ["title", "description", "image_url", "price", "kms_driven",
+               "color", "major_scratches", "original_paint",
+               "accidents_reported", "previous_buyers", "registration_place"]
+
+    updates = []
+    params = []
+    for field in allowed:
+        if field in data:
+            updates.append(f"{field}=?")
+            params.append(data[field])
+
+    if not updates:
+        db.close()
+        return jsonify({"error": "Nothing to update"}), 400
+
+    params.append(car_id)
+    db.execute(f"UPDATE marketplace_inventory SET {', '.join(updates)} WHERE id=?", params)
+    db.commit()
+    db.close()
+    return jsonify({"message": "Updated"})
+
+# delete a listing
+@app.route("/api/inventory/<int:car_id>", methods=["DELETE"])
+def inventory_delete(car_id):
+    db = get_db()
+    result = db.execute("DELETE FROM marketplace_inventory WHERE id=?", (car_id,))
+    db.commit()
+    db.close()
+
+    if result.rowcount == 0:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify({"message": "Deleted"})
+
 
 if __name__ == "__main__":
     init_db()
